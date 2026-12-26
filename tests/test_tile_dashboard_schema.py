@@ -6,7 +6,9 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from esphome import config_validation as cv  # noqa: E402
 from esphome.core import CORE  # noqa: E402
+from esphome.yaml_util import load_yaml  # noqa: E402
 
 from components.tile_dashboard import (  # noqa: E402
     CONFIG_SCHEMA,
@@ -35,6 +37,16 @@ class TileDashboardSchemaTests(unittest.TestCase):
         self.old_config_path = CORE.config_path
         CORE.config_path = Path(ROOT / "examples/simulator_ha_2x2.yaml")
         self.addCleanup(setattr, CORE, "config_path", self.old_config_path)
+
+    def test_import_sources_preserve_git_ref(self):
+        for name in ("common", "display48_device_base", "simulator_device_base"):
+            with self.subTest(package=name):
+                substitutions = load_yaml(ROOT / "packages" / "import" / f"{name}.yaml")["substitutions"]
+                source = substitutions["tile_dashboard_components_source"]
+                for ref in (substitutions["package_ref"], "test/other-branch"):
+                    parsed = cv.SOURCE_SCHEMA(source.replace("${package_ref}", ref))
+                    self.assertEqual(parsed["url"], "https://github.com/DaneSoccerBot/esphome_touch_widget.git")
+                    self.assertEqual(parsed["ref"], ref)
 
     def base_config(self, tiles, **overrides):
         config = {

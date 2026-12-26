@@ -56,7 +56,6 @@ substitutions:
   api_encryption_key: YOUR_API_KEY
   ota_password: YOUR_OTA_PASSWORD
   dashboard_font_file: gfonts://Roboto Condensed
-  tile_dashboard_components_source: github://DaneSoccerBot/esphome_touch_widget/components@main
   dashboard_width: "480"
   dashboard_height: "480"
   touch_rotation: "0"
@@ -121,6 +120,13 @@ For public ESPHome users, the recommended starting point is:
 packages:
   device: github://DaneSoccerBot/esphome_touch_widget/packages/import/display48_device_base.yaml@main
 ```
+
+The package supplies the external component source. If an older device YAML
+sets `tile_dashboard_components_source` to
+`github://DaneSoccerBot/esphome_touch_widget/components@main`, remove that
+override. ESPHome finds the `components` directory in the repository automatically.
+To pin both imports, set `package_ref` under `substitutions` to the same tag
+as the package URL.
 
 After that, all flexible parts stay local:
 

@@ -10,6 +10,7 @@
 #include "esphome/components/display/display.h"
 #include "esphome/components/display/display_color_utils.h"
 #include "esphome/core/log.h"
+#include "esphome/core/version.h"
 #ifdef USE_ESP32
 #include "esp_heap_caps.h"
 #endif
@@ -295,7 +296,9 @@ class PixelBuffer {
     disp.draw_pixels_at(
         dst_x, dst_y, draw_w, draw_h,
         reinterpret_cast<const uint8_t *>(buf_),
+#if ESPHOME_VERSION_CODE < VERSION_CODE(2026, 11, 0)
         esphome::display::ColorOrder::COLOR_ORDER_RGB,
+#endif
         esphome::display::ColorBitness::COLOR_BITNESS_565, true,
         src_x_offset, src_y_offset, src_x_pad);
     const uint32_t dt = esphome::millis() - t0;

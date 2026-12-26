@@ -1,8 +1,10 @@
 #ifdef USE_ESP32_VARIANT_ESP32S3
 #include "st7701s.h"
 
+#include <cinttypes>
 #include <cstring>
 
+#include "driver/gpio.h"
 #include "esp_heap_caps.h"
 #include "esphome/core/application.h"
 #include "esphome/core/gpio.h"
@@ -44,16 +46,16 @@ void ST7701S::setup() {
   config.clk_src = LCD_CLK_SRC_PLL160M;
   size_t data_pin_count = sizeof(this->data_pins_) / sizeof(this->data_pins_[0]);
   for (size_t i = 0; i != data_pin_count; i++) {
-    config.data_gpio_nums[i] = this->data_pins_[i]->get_pin();
+    config.data_gpio_nums[i] = static_cast<gpio_num_t>(this->data_pins_[i]->get_pin());
   }
   config.data_width = data_pin_count;
-  config.disp_gpio_num = -1;
-  config.hsync_gpio_num = this->hsync_pin_->get_pin();
-  config.vsync_gpio_num = this->vsync_pin_->get_pin();
-  config.de_gpio_num = this->de_pin_->get_pin();
-  config.pclk_gpio_num = this->pclk_pin_->get_pin();
+  config.disp_gpio_num = GPIO_NUM_NC;
+  config.hsync_gpio_num = static_cast<gpio_num_t>(this->hsync_pin_->get_pin());
+  config.vsync_gpio_num = static_cast<gpio_num_t>(this->vsync_pin_->get_pin());
+  config.de_gpio_num = static_cast<gpio_num_t>(this->de_pin_->get_pin());
+  config.pclk_gpio_num = static_cast<gpio_num_t>(this->pclk_pin_->get_pin());
   ESP_LOGI(TAG,
-           "patched ST7701S RGB setup: %ux%u pclk=%uHz inv=%s h(%u,%u,%u) v(%u,%u,%u) "
+           "patched ST7701S RGB setup: %zux%zu pclk=%" PRIu32 "Hz inv=%s h(%u,%u,%u) v(%u,%u,%u) "
            "fb=%u bounce=%u lines dma_burst=%u bb_invalidate=%s",
            this->width_, this->height_, this->pclk_frequency_, this->pclk_inverted_ ? "Y" : "N",
            this->hsync_pulse_width_, this->hsync_back_porch_, this->hsync_front_porch_,
@@ -76,14 +78,25 @@ void ST7701S::loop() {
   // artifacts, especially near the lower edge on 480x480 panels.
 }
 
+#if ESPHOME_VERSION_CODE >= VERSION_CODE(2026, 11, 0)
+void ST7701S::draw_pixels_internal(int x_start, int y_start, int w, int h, const uint8_t *ptr,
+                                  display::ColorBitness bitness, bool big_endian, int x_offset, int y_offset, int x_pad) {
+  if (bitness != display::COLOR_BITNESS_565 || !this->draw_rgb565_(x_start, y_start, w, h, ptr, x_offset, y_offset, x_pad))
+    display::Display::draw_pixels_internal(x_start, y_start, w, h, ptr, bitness, big_endian, x_offset, y_offset, x_pad);
+}
+#else
 void ST7701S::draw_pixels_at(int x_start, int y_start, int w, int h, const uint8_t *ptr, display::ColorOrder order,
                              display::ColorBitness bitness, bool big_endian, int x_offset, int y_offset, int x_pad) {
+  if (bitness != display::COLOR_BITNESS_565 || !this->draw_rgb565_(x_start, y_start, w, h, ptr, x_offset, y_offset, x_pad))
+    display::Display::draw_pixels_at(x_start, y_start, w, h, ptr, order, bitness, big_endian, x_offset, y_offset, x_pad);
+}
+#endif
+
+// Return false only when ESPHome should retry the original block pixel by pixel.
+bool ST7701S::draw_rgb565_(int x_start, int y_start, int w, int h, const uint8_t *ptr, int x_offset, int y_offset,
+                           int x_pad) {
   if (w <= 0 || h <= 0)
-    return;
-  if (bitness != display::COLOR_BITNESS_565) {
-    return display::Display::draw_pixels_at(x_start, y_start, w, h, ptr, order, bitness, big_endian, x_offset, y_offset,
-                                            x_pad);
-  }
+    return true;
 
   x_start += this->offset_x_;
   y_start += this->offset_y_;
@@ -104,7 +117,7 @@ void ST7701S::draw_pixels_at(int x_start, int y_start, int w, int h, const uint8
     }
     if (err != ESP_OK)
       esph_log_e(TAG, "lcd_lcd_panel_draw_bitmap failed: %s", esp_err_to_name(err));
-    return;
+    return true;
   }
 
   const int src_stride = x_offset + w + x_pad;
@@ -143,8 +156,7 @@ void ST7701S::draw_pixels_at(int x_start, int y_start, int w, int h, const uint8
   }
   if (row_buf == nullptr) {
     esph_log_e(TAG, "rotation row buffer alloc failed: %d px", out_w);
-    return display::Display::draw_pixels_at(x_start - this->offset_x_, y_start - this->offset_y_, w, h, ptr, order,
-                                            bitness, big_endian, x_offset, y_offset, x_pad);
+    return false;
   }
 
   esp_err_t err = ESP_OK;
@@ -182,6 +194,7 @@ void ST7701S::draw_pixels_at(int x_start, int y_start, int w, int h, const uint8
 
   if (err != ESP_OK)
     esph_log_e(TAG, "lcd_lcd_panel_draw_bitmap failed: %s", esp_err_to_name(err));
+  return true;
 }
 
 void ST7701S::draw_pixel_at(int x, int y, Color color) {
@@ -189,8 +202,7 @@ void ST7701S::draw_pixel_at(int x, int y, Color color) {
     return;
   auto pixel = convert_big_endian(display::ColorUtil::color_to_565(color));
 
-  this->draw_pixels_at(x, y, 1, 1, (const uint8_t *) &pixel, display::COLOR_ORDER_RGB, display::COLOR_BITNESS_565, true,
-                       0, 0, 0);
+  this->draw_rgb565_(x, y, 1, 1, reinterpret_cast<const uint8_t *>(&pixel), 0, 0, 0);
   App.feed_wdt();
 }
 
@@ -258,8 +270,8 @@ void ST7701S::write_init_sequence_() {
 void ST7701S::dump_config() {
   ESP_LOGCONFIG("", "ST7701S RGB LCD");
   ESP_LOGCONFIG(TAG,
-                "  Height: %u\n"
-                "  Width: %u",
+                "  Height: %zu\n"
+                "  Width: %zu",
                 this->height_, this->width_);
   LOG_PIN("  CS Pin: ", this->cs_);
   LOG_PIN("  DC Pin: ", this->dc_pin_);
@@ -274,7 +286,7 @@ void ST7701S::dump_config() {
   ESP_LOGCONFIG(TAG, "  SPI Data rate: %dMHz", (unsigned) (this->data_rate_ / 1000000));
   ESP_LOGCONFIG(TAG,
                 "  Patched driver: yes\n"
-                "  PCLK: %uHz inverted=%s\n"
+                "  PCLK: %" PRIu32 "Hz inverted=%s\n"
                 "  RGB timing H(pulse/back/front): %u/%u/%u\n"
                 "  RGB timing V(pulse/back/front): %u/%u/%u\n"
                 "  Framebuffers: %u\n"

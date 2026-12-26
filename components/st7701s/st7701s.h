@@ -5,6 +5,7 @@
 
 #ifdef USE_ESP32_VARIANT_ESP32S3
 #include "esphome/core/component.h"
+#include "esphome/core/version.h"
 #include "esphome/components/spi/spi.h"
 #include "esphome/components/display/display.h"
 #include "esp_lcd_panel_ops.h"
@@ -33,8 +34,10 @@ class ST7701S : public display::Display,
   void setup() override;
   void complete_setup_();
   void loop() override;
+#if ESPHOME_VERSION_CODE < VERSION_CODE(2026, 11, 0)
   void draw_pixels_at(int x_start, int y_start, int w, int h, const uint8_t *ptr, display::ColorOrder order,
                       display::ColorBitness bitness, bool big_endian, int x_offset, int y_offset, int x_pad) override;
+#endif
 
   display::ColorOrder get_color_mode() { return this->color_mode_; }
   void set_color_mode(display::ColorOrder color_mode) { this->color_mode_ = color_mode; }
@@ -80,6 +83,11 @@ class ST7701S : public display::Display,
   void draw_pixel_at(int x, int y, Color color) override;
 
  protected:
+#if ESPHOME_VERSION_CODE >= VERSION_CODE(2026, 11, 0)
+  void draw_pixels_internal(int x_start, int y_start, int w, int h, const uint8_t *ptr, display::ColorBitness bitness,
+                            bool big_endian, int x_offset, int y_offset, int x_pad) override;
+#endif
+  bool draw_rgb565_(int x_start, int y_start, int w, int h, const uint8_t *ptr, int x_offset, int y_offset, int x_pad);
   void write_command_(uint8_t value);
   void write_data_(uint8_t value);
   void write_sequence_(uint8_t cmd, size_t len, const uint8_t *bytes);
